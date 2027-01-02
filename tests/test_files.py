@@ -69,20 +69,59 @@ class FileTests(unittest.TestCase):
         json.loads((ROOT / "etc/docker/daemon.json").read_text())
         ET.parse(ROOT / "etc/xdg/arcaneos/openbox-menu.xml")
 
+    def trim_go_cache(self, hours, *limit, running="", volume=""):
+        """What is left of a cache with these entries of 1000 bytes, and their age in hours."""
+        with tempfile.TemporaryDirectory() as tmp:
+            cache, mocks = Path(tmp, ".cache/go-build"), Path(tmp, "mocks")
+            mocks.mkdir()
+            for name, script in (("ps", f"printf '{running}'"), ("mountpoint", f"test -n '{volume}'"), ("df", f"echo {volume or '1000000 0'}")):
+                (mocks / name).write_text(f"#!/bin/sh\n{script}\n")
+                (mocks / name).chmod(0o755)
+            for name, age in hours.items():
+                entry = cache / name
+                entry.parent.mkdir(parents=True, exist_ok=True)
+                if name.endswith("-run"):  # a program from `go run`: a folder with one file, and only the folder has the time
+                    entry.mkdir()
+                    (entry / "sqlc").write_bytes(b"x" * 1000)
+                    os.utime(entry / "sqlc", (time.time() - 50 * 3600,) * 2)
+                else:
+                    entry.write_bytes(b"x" * 1000)
+                os.utime(entry, (time.time() - age * 3600,) * 2)
+            others = {"trim.txt", "fuzz/example.org/x/FuzzX/0a"}  # also Go's own files
+            for name in others:
+                (cache / name).parent.mkdir(parents=True, exist_ok=True)
+                (cache / name).write_text("0")
+                os.utime(cache / name, (0, 0))
+            subprocess.run([ROOT / "usr/local/lib/arcaneos/trim-go-cache", *map(str, limit)], check=True,
+                           env={"PATH": f"{mocks}:{os.environ['PATH']}", "HOME": tmp, "TMPDIR": tmp})
+            left = {str(f.relative_to(cache)) for f in cache.rglob("*") if f.is_file()}
+            self.assertLessEqual(others, left)
+            self.assertEqual([], [f for f in cache.glob("??/*") if f.is_dir() and not any(f.iterdir())])
+            return sorted(name.replace("/sqlc", "") for name in left - others)
+
     @unittest.skipUnless(sys.platform == "linux", "needs GNU find")
-    def test_the_go_cache_loses_its_oldest_files_but_never_recent_ones(self):
-        hours = {"00/old": 30, "00/older": 40, "01/used": 5, "01/new": 1, "01/newest": 0}
-        for limit, left in ((5000, hours), (3000, ["01/used", "01/new", "01/newest"]), (0, ["01/new", "01/newest"])):
-            with self.subTest(limit=limit), tempfile.TemporaryDirectory() as tmp:
-                cache = Path(tmp, ".cache/go-build")
-                for name, age in hours.items():
-                    (cache / name).parent.mkdir(parents=True, exist_ok=True)
-                    (cache / name).write_bytes(b"x" * 1000)
-                    os.utime(cache / name, (time.time() - age * 3600,) * 2)
-                (cache / "trim.txt").write_text("0")  # Go's own file
-                subprocess.run([ROOT / "usr/local/lib/arcaneos/trim-go-cache", str(limit)], check=True,
-                               env={"PATH": os.environ["PATH"], "HOME": tmp, "TMPDIR": tmp})
-                self.assertEqual({str(f.relative_to(cache)) for f in cache.rglob("*") if f.is_file()}, {*left, "trim.txt"})
+    def test_the_go_cache_loses_what_was_not_used_for_the_longest_time(self):
+        hours = {"00/old": 30, "00/older": 40, "0f/b-run": 5, "0f/c": 1, "0f/d": 0}
+        for limit, left in ((5000, sorted(hours)), (3000, ["0f/b-run", "0f/c", "0f/d"]), (2000, ["0f/c", "0f/d"]), (0, [])):
+            with self.subTest(limit=limit):
+                self.assertEqual(self.trim_go_cache(hours, limit), left)
+
+    @unittest.skipUnless(sys.platform == "linux", "needs GNU find")
+    def test_a_running_build_keeps_what_it_can_need(self):
+        hours = {"00/a": 2, "00/b": 1.4, "00/c": 1.1, "00/d-run": 0.9, "00/e": 0}
+        for running, left in (("10 bash", []), ("10 go", ["00/d-run", "00/e"]), ("10 go\\n900 golangci-lint", ["00/c", "00/d-run", "00/e"]),
+                              ("999999 go", ["00/b", "00/c", "00/d-run", "00/e"])):
+            with self.subTest(running=running):
+                self.assertEqual(self.trim_go_cache(hours, 0, running=running), left)
+
+    @unittest.skipUnless(sys.platform == "linux", "needs GNU find")
+    def test_the_go_cache_fills_three_quarters_of_its_own_volume(self):
+        hours = {"00/a": 1, "00/b": 2, "00/c": 3, "00/d": 4}
+        # 4000 bytes take 1000 on this volume.
+        for volume, left in (("1400 1000", ["00/a", "00/b", "00/c", "00/d"]), ("1100 1000", ["00/a", "00/b", "00/c"]), ("1000 1000", ["00/a", "00/b", "00/c"]),
+                             ("900 1000", ["00/a", "00/b"])):
+            with self.subTest(volume=volume):
+                self.assertEqual(self.trim_go_cache(hours, volume=volume), left)
 
     @unittest.skipUnless(yaml, "needs PyYAML")
     def test_yaml_parses_and_every_placeholder_is_filled_in(self):

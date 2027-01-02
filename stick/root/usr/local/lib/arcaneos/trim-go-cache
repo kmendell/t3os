@@ -1,11 +1,13 @@
 #!/usr/bin/env bash
-# Keeps Go's build cache below 50 GB, or a quarter of its volume if that is less. Go deletes only
-# what nobody used for 5 days, and agents in many worktrees can write 150 GB in one day.
+# Keeps Go's build cache small. Go deletes only what nobody used for 5 days, and agents in many
+# worktrees can write 150 GB in one day. On a volume of its own (storage.sh), the cache can fill
+# three quarters of it. Elsewhere, it stays below 50 GB, or a quarter of its volume if that is less.
 #
 #   trim-go-cache [BYTES]
 #
-# The files that were not used for the longest time go first. Go renews the time of a used file at
-# most once an hour, so files of the last 90 minutes always stay: a running build can need them.
+# What was not used for the longest time goes first. Go renews the time of a used file at most once
+# an hour, so a running build can need what was last used an hour before the build started. `go run`
+# can run for days, so a program counts for at most 30 minutes. Without one, only the limit counts.
 #
 # A build that was killed also leaves its work folder in /tmp, often with 1 GB. After an hour, and
 # when no program uses it, it goes too.
@@ -14,11 +16,30 @@ live=$({ ls -l /proc/[0-9]*/{exe,cwd}; cat /proc/[0-9]*/cmdline | tr '\0' ' '; }
 while IFS= read -r work; do
   grep -qF "$work" <<<"$live" || rm -rf "$work"
 done < <(find "${TMPDIR:-/tmp}" -maxdepth 1 -type d -name 'go-build[0-9]*' -user "$(id -u)" -mmin +60)
-cache=$HOME/.cache/go-build
-[[ -d $cache ]] || exit 0
-max=${1:-$(df -B1 --output=size "$cache" | awk 'END { max = $1 / 4; printf "%.0f", max < 5e10 ? max : 5e10 }')}
-find "$cache" -ignore_readdir_race -mindepth 2 -type f -printf '%T@ %s %p\n' | sort -rn |
-  awk -v max="$max" -v recent="$(($(date +%s) - 5400))" '
+cd "$HOME/.cache/go-build" 2>/dev/null || exit 0
+
+# Prints time, size and name. A program from `go run` is a folder with one file, and only the folder
+# has the time of the last use. Without its file, Go cannot use the folder.
+entries() {
+  find . -ignore_readdir_race -path './[0-9a-f][0-9a-f]/*' -printf '%y %T@ %s %p\n' | awk '
+    $1 == "d" { folder = $4; used = $2; next }
+    folder != "" && index($4, folder "/") == 1 { print used, $3, folder; next }
+    { print $2, $3, $4 }'
+}
+
+max=${1:-}
+if [[ -z $max ]] && mountpoint -q .; then
+  # The volume is compressed, so a file takes less space than its size.
+  max=$(entries | awk -v volume="$(df -B1 --output=size,used . | tail -n 1)" '
     { total += $2 }
-    total > max && $1 < recent { sub(/^[^ ]+ [^ ]+ /, ""); print }' |
-  xargs -rd '\n' rm -f
+    END { split(volume, bytes); printf "%.0f", total * bytes[1] * 0.75 / bytes[2] }')
+elif [[ -z $max ]]; then
+  max=$(df -B1 --output=size . | awk 'END { max = $1 / 4; printf "%.0f", max < 5e10 ? max : 5e10 }')
+fi
+now=$(date +%s.%N)
+keep=$(ps -u "$(id -u)" -o etimes=,comm= | awk '
+  $2 ~ /^(go|golangci-lint)$/ { builds = 1; if ($1 > age) age = $1 }
+  END { print builds ? 3660 + (age < 1800 ? age : 1800) : 0 }')
+entries | sort -rn |
+  awk -v max="$max" -v now="$now" -v keep="$keep" '{ total += $2 } total > max && $1 < now - keep { print $3 }' |
+  xargs -rd '\n' rm -rf
