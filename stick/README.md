@@ -116,11 +116,14 @@ The installer uses one disk.
 | `/` | Ubuntu and `/tmp` | Up to 100 GiB, ext4 |
 | Swap | More room when memory is full | 32 GiB or the size of the RAM, whichever is larger, but at most an eighth of the disk. On a disk of 128 or 256 GB, the file `/swap.img` |
 | `/var/lib/t3` | `~/.t3/userdata` and `~/.t3/runtime` | A quarter of the rest, from 32 to 128 GiB, XFS |
+| `~/.cache/go-build` | Go's build cache, which takes about a quarter of its size here | An eighth of the rest, from 32 to 64 GiB, Btrfs with zstd |
 | `/home` | Projects, worktrees, caches and agent data. In `/home/.containers`, the data of Docker and containerd | Everything else, XFS |
 
-- `/home` gets about 58 GB on a 128 GB disk, 102 GB on 256 GB, and 248 GB on 500 GB.
+- `/home` gets about 58 GB on a 128 GB disk, 70 GB on 256 GB, and 216 GB on 500 GB.
 - T3 Code's database has its own volume, so a full `/home` cannot stop it. With
   less than 64 GiB left after swap, it stays on `/home`.
+- With less than 96 GiB left after that, Go's build cache stays on `/home`. Without its volume, Go
+  still builds, in a folder on `/home`.
 - Everything else is on one mount, because hard links do not work across mounts.
 - If `/home` cannot mount, the PC still starts, and SSH uses a copy of the home
   folder on the root volume. The first login can then take 3 minutes. Docker stays off.
@@ -276,7 +279,7 @@ The main files in `root/`:
 | File | Does |
 |---|---|
 | `usr/local/sbin/arcaneos-firstboot` | All steps of the first start. Each step leaves a stamp in `/var/lib/arcaneos`, so a retry skips finished steps. The dev tools install next to the agent screen and the agents. A blocked website does not stop the other steps |
-| `usr/local/lib/arcaneos/storage.sh` | Swap, T3 Code data, `/home` and the data of Docker |
+| `usr/local/lib/arcaneos/storage.sh` | Swap, T3 Code data, Go's build cache, `/home` and the data of Docker |
 | `usr/local/lib/arcaneos/trim-go-cache` | Keeps the Go build cache small, and deletes work folders of killed builds. `arcaneos-go-cache.timer` runs it every 15 minutes |
 | `usr/local/lib/systemd/system-generators/arcaneos-cores` | Keeps core 0 for the system. Logins, agents and Docker containers share the others |
 | `usr/local/lib/arcaneos/git-author` | Keeps Claude and Codex out of commits. `etc/arcaneos/gitconfig` runs it as a Git hook in every repo |

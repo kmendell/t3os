@@ -190,6 +190,8 @@ box 'set -e
   for d in ~/Code ~/.t3/worktrees; do ln ~/.cache/probe $d/probe; done
   cp --reflink=always ~/.cache/probe ~/Code/probe2
   test "$(stat -c %d ~/.t3/userdata)" != "$(stat -c %d ~)"
+  findmnt -no FSTYPE,OPTIONS ~/.cache/go-build | grep "^btrfs .*compress=zstd"
+  touch ~/.cache/go-build/probe && rm ~/.cache/go-build/probe
   cp --reflink=always ~/.t3/userdata/settings.json ~/.t3/runtime/probe
   rm ~/.cache/probe ~/Code/probe ~/Code/probe2 ~/.t3/worktrees/probe ~/.t3/runtime/probe' || fail "wrong storage layout"
 

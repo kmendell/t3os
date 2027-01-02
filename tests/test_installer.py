@@ -352,13 +352,10 @@ set -euo pipefail
 PATH=/nonexistent  # Never run a real disk tool, even if the installer changes.
 vg=ubuntu-vg-1  # storage() looks it up
 vg_gib() { echo "$remaining"; }
-lvs() { [[ $1 == "$vg/$existing" ]]; }
+lvs() { [[ " $existing " == *" ${1#"$vg/"} "* ]]; }
 lvcreate() {
     echo "$@"
-    if [[ $3 == t3 ]]; then
-        remaining=$((remaining - ${5%g}))
-        existing=t3
-    fi
+    [[ $4 != -L ]] || remaining=$((remaining - ${5%g}))
 }
 make_data_volumes
 """
@@ -371,12 +368,14 @@ make_data_volumes
 
     HOME = "-y -n home -l 100%FREE ubuntu-vg-1"
 
-    def test_t3_gets_a_quarter_of_the_space_within_limits(self):
-        for free, size in ((64, 32), (256, 64), (1700, 128)):
-            self.assertEqual(self.allocate(free), [f"-y -n t3 -L {size}g ubuntu-vg-1", self.HOME])
+    def test_t3_and_the_go_cache_get_a_part_of_the_space_within_limits(self):
+        for free, t3, go in ((64, 32, 0), (127, 32, 0), (128, 32, 32), (256, 64, 32), (500, 125, 46), (1700, 128, 64)):
+            with self.subTest(free=free):
+                self.assertEqual(self.allocate(free), [f"-y -n t3 -L {t3}g ubuntu-vg-1", *[f"-y -n gocache -L {go}g ubuntu-vg-1"] * bool(go), self.HOME])
 
-    def test_retry_after_reserving_t3_only_adds_home(self):
-        self.assertEqual(self.allocate(192, existing="t3"), [self.HOME])
+    def test_retry_only_adds_what_is_missing(self):
+        self.assertEqual(self.allocate(192, existing="t3"), ["-y -n gocache -L 32g ubuntu-vg-1", self.HOME])
+        self.assertEqual(self.allocate(160, existing="t3 gocache"), [self.HOME])
         self.assertEqual(self.allocate(0, existing="home"), [])
 
     def test_small_disk_has_one_volume(self):

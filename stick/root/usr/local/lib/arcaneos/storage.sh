@@ -45,6 +45,14 @@ make_data_volumes() {
     ((size <= 128)) || size=128
     lvcreate -y -n t3 -L "${size}g" "$vg"
   fi
+  # Go's build cache gets an eighth of what is left, 32 to 64 GiB, if that leaves 64 for /home.
+  free=$(vg_gib vg_free)
+  if ((free >= 96)) && ! lvs "$vg/gocache" &>/dev/null; then
+    size=$((free / 8))
+    ((size >= 32)) || size=32
+    ((size <= 64)) || size=64
+    lvcreate -y -n gocache -L "${size}g" "$vg"
+  fi
   lvcreate -y -n home -l 100%FREE "$vg"
 }
 
@@ -93,6 +101,15 @@ storage() {
       install -d -m 700 -o "$user" -g "$user" "/var/lib/t3/$d"
       mount_storage "/var/lib/t3/$d" "$home/.t3/$d" none bind,x-systemd.requires=/var/lib/t3
     done
+  fi
+
+  # Agents can write 50 GB of Go's build cache in an hour. Btrfs makes that four times smaller. Without
+  # the mount, Go still builds, in a folder on /home.
+  if lvs "$vg/gocache" &>/dev/null; then
+    [[ $(blkid -s TYPE -o value "/dev/$vg/gocache") == btrfs ]] || mkfs.btrfs -q -m single -L gocache "/dev/$vg/gocache"
+    install -d -m 700 -o "$user" -g "$user" "$home/.cache" "$home/.cache/go-build"
+    mount_storage "/dev/$vg/gocache" "$home/.cache/go-build" btrfs noatime,compress=zstd:1
+    install -d -m 700 -o "$user" -g "$user" "$home/.cache/go-build"
   fi
 
   # Images, volumes and build caches do not fit on the root volume. docker.service.d and

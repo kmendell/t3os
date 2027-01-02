@@ -1120,10 +1120,10 @@ def limits_disk(box: Box) -> Result:
     data = t3 / "userdata"
     paths = [box.home, data if data.is_dir() else t3, box.home / "Code"]
     if box.linux and MANIFEST.is_file():
-        paths = [Path("/"), *paths, t3 / "worktrees", box.home / ".cache", Path("/tmp"), Path("/work")]
+        paths = [Path("/"), *paths, t3 / "worktrees", box.home / ".cache", box.home / ".cache/go-build", Path("/tmp"), Path("/work")]
         # A failed nofail mount leaves data on root. Check only mounts that the
         # installer made. Installs before December 17 have /work and its binds.
-        volumes = {"/home", "/var/lib/t3", "/var/lib/docker", "/var/lib/containerd", "/work", f"{box.home}/.t3"}
+        volumes = {"/home", "/var/lib/t3", "/var/lib/docker", "/var/lib/containerd", "/work", f"{box.home}/.t3", f"{box.home}/.cache/go-build"}
         required = set()
         for line in read("/etc/fstab").splitlines():
             fields = line.split()
