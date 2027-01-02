@@ -19,6 +19,42 @@ the diff does not: why, when to skip it, what it closes, and how to see that it 
 "New installs only" lists changes that an installed box cannot get, such as the disk
 layout.
 
+## v0.1.4
+
+Go's build cache gets a compressed volume of its own, where it takes about a quarter of the space.
+
+### On a box you already have
+
+**go-cache-trim: the cleanup of Go's build cache keeps its limit**
+- Why: it never deleted what agents used in the last 90 minutes, and they can write 56 GB in that time.
+  Now it does that only while a build runs. It also deleted `go run` programs that were in use, such as
+  `sqlc`, so Go linked them again
+- Do: install `/usr/local/lib/arcaneos/trim-go-cache` and `/usr/local/bin/arcaneos-doctor`. Then run
+  `find ~/.cache/go-build -mindepth 2 -maxdepth 2 -type d -empty -delete` as your user, to delete the
+  folders that it left empty
+- Restarts: nothing
+- Check: `grep -c mountpoint /usr/local/lib/arcaneos/trim-go-cache` prints `1`
+
+**go-cache-volume: a compressed volume for Go's build cache**
+- Why: with several agents, the cache is most of what fills `/home`
+- Only when: `sudo vgs` shows at least 32 GB free. On a VM, its host can make the disk larger first. Then
+  run `sudo growpart <disk> <number>` and `sudo pvresize <partition>` for the partition of the volume group.
+  Ask the user before you do this. Installing `storage.sh` keeps the files in sync with the release. Do not
+  run it
+- Do: with `<vg>` from `sudo vgs`, run `sudo lvcreate -n gocache -l 100%FREE <vg>` and
+  `sudo mkfs.btrfs -m single -L gocache /dev/<vg>/gocache`. Add this line to `/etc/fstab`, with the
+  user's home folder and ID:
+  `/dev/<vg>/gocache <home>/.cache/go-build btrfs noatime,compress=zstd:1,nofail,x-systemd.before=user@<uid>.service 0 0`.
+  When no Go build runs, rename `~/.cache/go-build`, make an empty one, and run `sudo systemctl daemon-reload`
+  and `sudo mount ~/.cache/go-build`. Make your user the owner of the mounted folder, and delete the
+  renamed one
+- Restarts: nothing. The next build of each worktree takes longer once
+- Check: `findmnt ~/.cache/go-build` shows `btrfs` with `compress=zstd:1`
+
+### New installs only
+
+- **The installer makes that volume itself,** on a disk of 256 GB or more. `/home` gets 32 to 64 GiB less.
+
 ## v0.1.3
 
 Go fills the disk much more slowly, all SSH keys are P-384, and GoReleaser Pro is there from the start.

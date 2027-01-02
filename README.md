@@ -57,7 +57,8 @@ and the settings that agents need. It is not a new Linux distribution.
 - **Arcane's dev tools:** golangci-lint, air, git-cliff, the Depot CLI and `gh stack`.
 - **The installer asks for a fixed IP address.** Without a key press, it uses DHCP.
 - **Only Ethernet, and no Tailscale.** The setup of both is gone, and the workarounds for Wi-Fi cards.
-- **The Go build cache** stays below 50 GB, or a quarter of `/home` if that is less.
+- **The Go build cache** has a compressed volume of its own, where it takes about a quarter of its
+  size. On a PC without that volume, it stays below 50 GB, or a quarter of `/home` if that is less.
 - **The agents' notes** say how several agents can work on Arcane at the same time.
 - **You are the only author of your commits.** Git removes lines that credit Claude or Codex, and
   stops a push that has them.
@@ -80,7 +81,7 @@ No spare PC yet? [Try it in a virtual machine](docs/setup-by-hand.md#try-it-in-a
 
 ## Status and limits
 
-**This is Alpha Release 0.1.3.** It is early, and things will break. It comes from t3os 0.0.9, and
+**This is Alpha Release 0.1.4.** It is early, and things will break. It comes from t3os 0.0.9, and
 the tests on real PCs below were done with t3os.
 
 Checked on 2026-12-26.
