@@ -96,7 +96,8 @@ gets the notes for agents only that way. It writes `/etc/codex/managed_config.to
   screen and apps. Check `arcaneos-space list`. If it is not empty, ask, or write it under
   `pending`.
 - **Do not run the installer, `late.sh`, `arcaneos-firstboot` or `storage.sh`,** and do not
-  change disks or partitions. Changes there are for new installs.
+  change disks or partitions, unless a release note says how and the user agrees. Other changes
+  there are for new installs.
 - **Do not delete `/var/lib/arcaneos/done`.** Without it, first boot runs again.
 
 ## 4. Check
